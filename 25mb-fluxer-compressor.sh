@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Linux file managers | bash 25mb-compressor.sh [--all | --uninstall]
+# Linux file managers | bash 25mb-fluxer-compressor.sh [--all | --uninstall]
 set -eu
 export PATH=/usr/bin:/bin
 exec /usr/bin/python3 -I - "$@" <<'INSTALLER'
@@ -10,7 +10,7 @@ if os.getuid() == 0:
 if sys.version_info < (3, 8):
     sys.exit("Python 3.8+ required.")
 if sys.argv[1:] not in ([], ["--uninstall"], ["--all"]):
-    sys.exit("Usage: bash 25mb-compressor.sh [--all | --uninstall]")
+    sys.exit("Usage: bash 25mb-fluxer-compressor.sh [--all | --uninstall]")
 remove = sys.argv[1:] == ["--uninstall"]
 all_managers = sys.argv[1:] == ["--all"]
 home = Path.home()

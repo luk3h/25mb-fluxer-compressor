@@ -9,8 +9,8 @@ uca="$XDG_CONFIG_HOME/Thunar/uca.xml"
 mkdir -p "${uca%/*}"
 echo '<actions><!-- keep --><action><name>My action</name><command>echo %f</command></action></actions>' > "$uca"
 cp "$uca" "$tmp/before.xml"
-bash fluxer-compressor.sh --all
-bash fluxer-compressor.sh --all
+bash 25mb-fluxer-compressor.sh --all
+bash 25mb-fluxer-compressor.sh --all
 [[ $(grep -c '<unique-id>25mb-compressor-1' "$uca") == 1 ]]
 entries=("$XDG_DATA_HOME/nemo/actions/25mb-compressor.nemo_action"
          "$XDG_DATA_HOME/nautilus/scripts/25 MB Compressor"
@@ -37,11 +37,11 @@ probe() {
 [[ $(sha256sum "$clip") == "$before" ]]
 python3 test-encoders.py "$helper" "$clip"
 [[ $(probe "$clip") == "$(probe "${clip%.avi} - 25 MB (2).mp4")" ]]
-bash fluxer-compressor.sh --uninstall
+bash 25mb-fluxer-compressor.sh --uninstall
 [[ ! -e $helper ]]
 cmp "$uca" "$tmp/before.xml"
 for file in "${entries[@]}"; do [[ ! -e "$file" ]]; done
 echo '<actions><broken>' > "$uca"
-if bash fluxer-compressor.sh --all; then exit 1; fi
+if bash 25mb-fluxer-compressor.sh --all; then exit 1; fi
 [[ ! -e $helper ]]
 grep -Fxq '<actions><broken>' "$uca"

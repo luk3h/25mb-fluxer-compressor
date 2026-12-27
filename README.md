@@ -2,7 +2,7 @@
 
 Right-click a video in your Linux file manager and choose **25 MB Compressor**. In GNOME Files and Caja, look under **Scripts**. Save an MP4 alongside the original, ready for services with a 25 MB upload limit. Compression runs locally and targets **24.99 MB** to leave a little room under the cap.
 
-[Download 25mb-compressor.sh](https://github.com/luk3h/fluxer-compressor/releases/latest/download/25mb-compressor.sh) · [Inspect the installer](fluxer-compressor.sh)
+[Download 25mb-fluxer-compressor.sh](https://github.com/luk3h/fluxer-compressor/releases/latest/download/25mb-fluxer-compressor.sh) · [Inspect the installer](25mb-fluxer-compressor.sh)
 
 ## Supported file managers
 
@@ -29,12 +29,12 @@ Run these steps once to install or upgrade the menu. Compression starts directly
 2. Review the script, then run it as your normal desktop user without sudo.
 
    ```bash
-   bash 25mb-compressor.sh
+   bash 25mb-fluxer-compressor.sh
    ```
 
 3. Fully quit and reopen the file manager. If a background instance keeps the old menu, sign out and back in. Select one or more local videos and use the action above.
 
-If you add a file manager later, rerun the installer. Use `bash 25mb-compressor.sh --all` to register all supported menus even if auto-detection misses one. Thunar needs its Custom Actions plugin. Close its custom action editor before installing or removing the menu.
+If you add a file manager later, rerun the installer. Use `bash 25mb-fluxer-compressor.sh --all` to register all supported menus even if auto-detection misses one. Thunar needs its Custom Actions plugin. Close its custom action editor before installing or removing the menu.
 
 For example, `Gameplay.mp4` becomes `Gameplay - 25 MB.mp4`. Existing copies are numbered. Videos already at or below 24,990,000 bytes are skipped.
 
@@ -64,7 +64,7 @@ Your GPU, driver and FFmpeg build must all support the requested encoder. The sa
 Run this from the folder containing the installer. You can download the script again if needed.
 
 ```bash
-bash 25mb-compressor.sh --uninstall
+bash 25mb-fluxer-compressor.sh --uninstall
 ```
 
 Restart your file manager. The uninstaller removes the shared helper and its menu entries, including the compressor action in Thunar’s custom actions file. It leaves other actions and your videos in place.

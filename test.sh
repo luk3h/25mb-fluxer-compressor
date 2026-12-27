@@ -6,12 +6,13 @@ tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 export HOME="$tmp" XDG_DATA_HOME="$tmp/data"
 bash fluxer-compressor.sh
+grep -Fxq 'Name=25 MB Compressor' "$XDG_DATA_HOME/kio/servicemenus/fluxer-compress.desktop"
 helper="$tmp/.local/bin/fluxer-compress"
 clip="$tmp/portrait & motion.avi"
 ffmpeg -v error -f lavfi -i testsrc2=s=360x640:r=120 -t 1 -c:v rawvideo "$clip"
 before=$(sha256sum "$clip")
 "$helper" --mb 0.6 "$clip"
-out="${clip%.avi} - Fluxer.mp4"
+out="${clip%.avi} - 25 MB.mp4"
 bytes=$(stat -c %s "$out")
 (( bytes <= 600000 && bytes > 540000 ))
 probe() {
@@ -20,6 +21,6 @@ probe() {
 [[ $(probe "$clip") == "$(probe "$out")" ]]
 [[ $(sha256sum "$clip") == "$before" ]]
 python3 test-encoders.py "$helper" "$clip"
-[[ $(probe "$clip") == "$(probe "${clip%.avi} - Fluxer (2).mp4")" ]]
+[[ $(probe "$clip") == "$(probe "${clip%.avi} - 25 MB (2).mp4")" ]]
 bash fluxer-compressor.sh --uninstall
 [[ ! -e $helper ]]

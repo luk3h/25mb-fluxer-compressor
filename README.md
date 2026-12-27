@@ -1,8 +1,8 @@
-# Fluxer Compressor
+# 25 MB Compressor
 
-Right-click a video in KDE Dolphin and choose **Compress for Fluxer (24.99 MB)**. This unofficial Linux tool saves an MP4 alongside the original. You choose whether to upload it.
+Right-click a video in KDE Dolphin and choose **25 MB Compressor**. Save an MP4 alongside the original, ready for services with a 25 MB upload limit. Compression runs locally and targets **24.99 MB** to leave a little room under the cap.
 
-[Download fluxer-compressor.sh](https://github.com/luk3h/fluxer-compressor/releases/latest/download/fluxer-compressor.sh) · [Inspect the installer](fluxer-compressor.sh)
+[Download 25mb-compressor.sh](https://github.com/luk3h/fluxer-compressor/releases/latest/download/25mb-compressor.sh) · [Inspect the installer](fluxer-compressor.sh)
 
 ## Choose a download
 
@@ -10,11 +10,11 @@ Both downloads need **FFmpeg 5.1+** (including FFprobe and libx264) and **Bubble
 
 ### Standalone app for x86-64 Linux
 
-[Download the executable](https://github.com/luk3h/fluxer-compressor/releases/latest/download/fluxer-compressor-linux-x86_64). It includes Python and runs without Dolphin. It was built on Fedora 44 and may require a newer glibc than older distributions provide. Use the script below if the binary won't launch.
+[Download the executable](https://github.com/luk3h/fluxer-compressor/releases/latest/download/25mb-compressor-linux-x86_64). It includes Python and runs without Dolphin. It was built on Fedora 44 and may require a newer glibc than older distributions provide. Use the script below if the binary won't launch.
 
 ```bash
-chmod +x fluxer-compressor-linux-x86_64
-./fluxer-compressor-linux-x86_64 "Gameplay.mp4"
+chmod +x 25mb-compressor-linux-x86_64
+./25mb-compressor-linux-x86_64 "Gameplay.mp4"
 ```
 
 Launch without arguments to pick files with KDialog. Delete the executable to remove it.
@@ -27,12 +27,12 @@ For the menu, also install KDE Dolphin, Bash and Python 3.8+ at `/usr/bin/python
 2. Review the script, then run it as your normal desktop user without sudo.
 
    ```bash
-   bash fluxer-compressor.sh
+   bash 25mb-compressor.sh
    ```
 
-3. Reopen Dolphin. Right-click one or more local videos and choose **Compress for Fluxer (24.99 MB)**.
+3. Reopen Dolphin. Right-click one or more local videos and choose **25 MB Compressor**.
 
-For example, `Gameplay.mp4` becomes `Gameplay - Fluxer.mp4`. Existing copies are numbered. Videos already at or below 24,990,000 bytes are skipped.
+For example, `Gameplay.mp4` becomes `Gameplay - 25 MB.mp4`. Existing copies are numbered. Videos already at or below 24,990,000 bytes are skipped.
 
 ## GPU acceleration
 
@@ -70,7 +70,7 @@ Forced GPU mode fails if hardware encoding is unavailable. AV1 is GPU-only and m
 Run this from the folder containing the installer. You can download the script again if needed.
 
 ```bash
-bash fluxer-compressor.sh --uninstall
+bash 25mb-compressor.sh --uninstall
 ```
 
 Reopen Dolphin. This removes the helper at `~/.local/bin/fluxer-compress` and the Dolphin service menu at `~/.local/share/kio/servicemenus/fluxer-compress.desktop` (or under your configured `XDG_DATA_HOME`). It leaves your videos alone and refuses to remove unrecognised files.

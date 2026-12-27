@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# KDE Dolphin | bash fluxer-compressor.sh [--uninstall]
+# KDE Dolphin | bash 25mb-compressor.sh [--uninstall]
 set -eu
 export PATH=/usr/bin:/bin
 exec /usr/bin/python3 -I - "$@" <<'INSTALLER'
@@ -10,7 +10,7 @@ if os.getuid() == 0:
 if sys.version_info < (3, 8):
     sys.exit("Python 3.8+ required.")
 if sys.argv[1:] not in ([], ["--uninstall"]):
-    sys.exit("Usage: bash fluxer-compressor.sh [--uninstall]")
+    sys.exit("Usage: bash 25mb-compressor.sh [--uninstall]")
 remove = bool(sys.argv[1:])
 home = Path.home()
 data = Path(os.environ.get("XDG_DATA_HOME") or home / ".local/share")
@@ -189,7 +189,7 @@ def encode(src, limit, duration, rate, audio, vf, device):
         i = 1
         while True:
             suffix = "" if i == 1 else f" ({i})"
-            dest = src.with_name(f"{src.stem} - Fluxer{suffix}.mp4")
+            dest = src.with_name(f"{src.stem} - 25 MB{suffix}.mp4")
             try:
                 with dest.open("xb") as out:
                     try:
@@ -208,14 +208,14 @@ if __name__ == "sandbox_test":
         raise ValueError("Missing libx264")
     raise SystemExit(0)
 
-parser = argparse.ArgumentParser(description="Make size-limited MP4 copies beside the originals.")
+parser = argparse.ArgumentParser(description="25 MB Compressor makes size-limited MP4 copies beside the originals.")
 parser.add_argument("--mb", type=float, default=24.99, help="Decimal MB (default and hard maximum 24.99)")
 parser.add_argument("--encoder", choices=["auto", "cpu", "gpu"], default="auto")
 parser.add_argument("--codec", choices=["h264", "av1"], default="h264")
 parser.add_argument("--notify", action="store_true")
 parser.add_argument("files", type=Path, nargs="+")
 if len(sys.argv) == 1 and shutil.which("kdialog"):
-    pick = sp.run(["kdialog", "--getopenfilename", str(Path.home()), "video/*", "--multiple", "--separate-output"],
+    pick = sp.run(["kdialog", "--title", "25 MB Compressor", "--getopenfilename", str(Path.home()), "video/*", "--multiple", "--separate-output"],
                   stdout=sp.PIPE, text=True)
     if pick.returncode or not pick.stdout.strip():
         raise SystemExit(0)
@@ -231,7 +231,7 @@ def report(message):
     print(message, flush=True)
     if args.notify and shutil.which("kdialog"):
         try:
-            sp.Popen(["kdialog", "--passivepopup",
+            sp.Popen(["kdialog", "--title", "25 MB Compressor", "--passivepopup",
                       html.escape(message), "6"], stdin=sp.DEVNULL,
                      stdout=sp.DEVNULL, stderr=sp.DEVNULL, start_new_session=True)
         except OSError:
@@ -245,7 +245,7 @@ for required in ("ffprobe", "ffmpeg", "bwrap"):
 failed = False
 for path in args.files:
     try:
-        report(f"Checking {path.name} for Fluxer…")
+        report(f"25 MB Compressor — Checking {path.name}…")
         report(f"{path.name} — {compress(path, int(args.mb * 1_000_000))}")
     except (OSError, ValueError, OverflowError, sp.SubprocessError) as exc:
         failed = True
@@ -260,18 +260,21 @@ X-KDE-Priority=TopLevel
 Actions=CompressFluxer;
 
 [Desktop Action CompressFluxer]
-Name=Compress for Fluxer (24.99 MB)
+Name=25 MB Compressor
 Icon=video-x-generic
 Exec="{helper}" --notify -- %F
 '''
 files = {helper: code.encode(), menu: desktop.encode()}
 # Recognise only previous helper builds and their exact menu entries.
-legacy = {helper: {"f4ba362d21237217ceb48e761caabc5ed2035b7fedb371cdc272c7ffd5607f12",
+previous_menu = desktop.replace("Name=25 MB Compressor", "Name=Compress for Fluxer (24.99 MB)")
+legacy = {helper: {"2cdd212c817f01d5feab2dcb4886a26f965a44b4e6b14b3cb3c2d4a887ac37e9",
+                   "f4ba362d21237217ceb48e761caabc5ed2035b7fedb371cdc272c7ffd5607f12",
                    "f8e22a0fbbffacc564b2e4d85734c6d21516bcdd1496b679f56e8914699f75e6",
                    "684fcafc6af594272a0b4a200447891943d44c2b3afa3db0837a0dd0f859fba7",
                    "d2fa72b5e5ca8405f1ce8cd860e6e462bb47eda5df414bdb24ddbfc3924123f2",
                    "7ef0e1f0d67ad49523bb65ddb50352017eae006c9854c1a912aeb6783264a0be"},
-          menu: {hashlib.sha256(desktop.replace('"', '').encode()).hexdigest()}}
+          menu: {hashlib.sha256(entry.encode()).hexdigest()
+                 for entry in (previous_menu, previous_menu.replace('"', ''))}}
 
 def inspect(path):
     try:
@@ -300,7 +303,7 @@ if remove:
     for path in reversed(files):
         if inspect(path) is not None:
             path.unlink()
-    print("Removed Fluxer Compressor. Reopen Dolphin.")
+    print("Removed 25 MB Compressor. Reopen Dolphin.")
     sys.exit(0)
 
 for name in ("ffmpeg", "ffprobe", "bwrap"):
@@ -321,5 +324,5 @@ for path, content in files.items():
             os.link(staged, path)
         else:
             staged.replace(path)
-print("Installed. Reopen Dolphin and right-click a video to choose Compress for Fluxer (24.99 MB).")
+print("Installed. Reopen Dolphin and right-click a video to choose 25 MB Compressor.")
 INSTALLER

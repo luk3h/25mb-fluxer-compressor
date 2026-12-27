@@ -2,7 +2,7 @@
 
 Right-click a video in your Linux file manager and choose **25 MB Compressor**. In GNOME Files and Caja, look under **Scripts**. Save an MP4 alongside the original, ready for services with a 25 MB upload limit. Compression runs locally and targets **24.99 MB** to leave a little room under the cap.
 
-[Download 25mb-fluxer-compressor.sh](https://github.com/luk3h/fluxer-compressor/releases/latest/download/25mb-fluxer-compressor.sh) · [Inspect the installer](25mb-fluxer-compressor.sh)
+[Download 25mb-fluxer-compressor.sh](https://github.com/luk3h/25mb-fluxer-compressor/releases/latest/download/25mb-fluxer-compressor.sh) · [Inspect the installer](25mb-fluxer-compressor.sh)
 
 ## Supported file managers
 

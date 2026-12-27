@@ -22,10 +22,6 @@ code = r'''#!/usr/bin/python3 -I
 import os
 import resource
 import html
-import sys
-# Keep bundled libraries out of host tools when running the one-file build.
-if getattr(sys, "frozen", False):
-    os.environ.pop("LD_LIBRARY_PATH", None)
 os.umask(0o077)
 os.environ["PATH"] = "/usr/bin:/bin"
 import argparse
@@ -214,12 +210,6 @@ parser.add_argument("--encoder", choices=["auto", "cpu", "gpu"], default="auto")
 parser.add_argument("--codec", choices=["h264", "av1"], default="h264")
 parser.add_argument("--notify", action="store_true")
 parser.add_argument("files", type=Path, nargs="+")
-if len(sys.argv) == 1 and shutil.which("kdialog"):
-    pick = sp.run(["kdialog", "--title", "25 MB Compressor", "--getopenfilename", str(Path.home()), "video/*", "--multiple", "--separate-output"],
-                  stdout=sp.PIPE, text=True)
-    if pick.returncode or not pick.stdout.strip():
-        raise SystemExit(0)
-    sys.argv.extend(["--notify", "--", *pick.stdout.splitlines()])
 args = parser.parse_args()
 if args.encoder == "cpu" and args.codec == "av1":
     parser.error("AV1 requires GPU encoding")
@@ -267,7 +257,8 @@ Exec="{helper}" --notify -- %F
 files = {helper: code.encode(), menu: desktop.encode()}
 # Recognise only previous helper builds and their exact menu entries.
 previous_menu = desktop.replace("Name=25 MB Compressor", "Name=Compress for Fluxer (24.99 MB)")
-legacy = {helper: {"2cdd212c817f01d5feab2dcb4886a26f965a44b4e6b14b3cb3c2d4a887ac37e9",
+legacy = {helper: {"02b5f8553126d8408213a78214a2221a1157dce8cf72293a0c47f53d5c107685",
+                   "2cdd212c817f01d5feab2dcb4886a26f965a44b4e6b14b3cb3c2d4a887ac37e9",
                    "f4ba362d21237217ceb48e761caabc5ed2035b7fedb371cdc272c7ffd5607f12",
                    "f8e22a0fbbffacc564b2e4d85734c6d21516bcdd1496b679f56e8914699f75e6",
                    "684fcafc6af594272a0b4a200447891943d44c2b3afa3db0837a0dd0f859fba7",

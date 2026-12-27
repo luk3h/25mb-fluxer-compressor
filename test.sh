@@ -8,6 +8,8 @@ export HOME="$tmp" XDG_DATA_HOME="$tmp/data"
 bash fluxer-compressor.sh
 grep -Fxq 'Name=25 MB Compressor' "$XDG_DATA_HOME/kio/servicemenus/fluxer-compress.desktop"
 helper="$tmp/.local/bin/fluxer-compress"
+grep -Fxq "Exec=\"$helper\" --notify -- %F" "$XDG_DATA_HOME/kio/servicemenus/fluxer-compress.desktop"
+if grep -q -- '--getopenfilename' "$helper"; then exit 1; fi
 clip="$tmp/portrait & motion.avi"
 ffmpeg -v error -f lavfi -i testsrc2=s=360x640:r=120 -t 1 -c:v rawvideo "$clip"
 before=$(sha256sum "$clip")

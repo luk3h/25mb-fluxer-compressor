@@ -6,7 +6,7 @@ Right-click a video in KDE Dolphin and choose **Compress for Fluxer (24.99 MB)**
 
 ## Install once
 
-You'll need KDE Dolphin, Bash, Python 3.8 or newer at `/usr/bin/python3`, FFmpeg with FFprobe and the libx264 encoder, KDialog, Bubblewrap (`bwrap`) and GNU coreutils (`timeout`). Install missing dependencies through your distribution's package manager.
+You'll need KDE Dolphin, Bash, Python 3.8 or newer at `/usr/bin/python3`, FFmpeg 5.1+ with FFprobe and the libx264 encoder, KDialog, Bubblewrap (`bwrap`) and GNU coreutils (`timeout`). Install missing dependencies through your distribution's package manager.
 
 1. Download the script and open a terminal in the folder where you saved it.
 2. Review the script, then run it as your normal desktop user without sudo.
@@ -21,7 +21,9 @@ For example, `Gameplay.mp4` becomes `Gameplay - Fluxer.mp4`. Existing copies are
 
 ## What to expect
 
-- FFmpeg adjusts resolution and bitrate to fit the size limit. Output uses H.264 at up to 30 fps with AAC audio when present. Only the first video and first audio track are kept.
+- The encoder keeps source frame timing, including 60 and 120 FPS. It can reduce resolution to keep motion smooth within the size limit. Output uses H.264 and AAC with the first video and first audio track.
+- A first pass analyses motion and detail. A second pass uses the x264 slow preset to allocate bits across the clip. The helper measures the finished MP4, including audio and container overhead, and can retry from the original to get closer to 24.99 MB. This takes longer than a single pass.
+- The maximum is 24,990,000 bytes. Short or simple clips may be much smaller. The helper never adds padding to reach the limit.
 - Longer clips may lose detail. If a clip cannot fit, try trimming it first.
 - Common containers include MP4, MKV, WebM and AVI. Playlists and symlinked inputs are blocked.
 - FFmpeg and FFprobe run inside Bubblewrap with network isolation and resource limits. If the sandbox check fails, installation stops. Keep your media packages up to date.

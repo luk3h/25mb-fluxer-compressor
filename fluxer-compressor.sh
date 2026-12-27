@@ -41,8 +41,8 @@ def limits():
         cap = cap if hard == resource.RLIM_INFINITY else min(cap, hard)
         resource.setrlimit(kind, (cap, cap))
 
-def media(tool, args, src=None, output=None, timeout=30):
-    # Only system libraries, the chosen input and one scratch file are mounted.
+def media(tool, args, src=None, output=None, timeout=30, stats=None):
+    # The analysis pass writes x264 statistics. Encoding needs read-only access.
     cmd = ["bwrap", "--unshare-all", "--die-with-parent", "--new-session",
            "--clearenv", "--setenv", "PATH", "/usr/bin:/bin",
            "--ro-bind", "/usr", "/usr", "--dev", "/dev", "--chdir", "/"]
@@ -51,6 +51,8 @@ def media(tool, args, src=None, output=None, timeout=30):
             cmd += ["--ro-bind", item, item]
     if src:
         cmd += ["--ro-bind", str(src), "/input"]
+    if stats:
+        cmd += ["--ro-bind" if output else "--bind", str(stats), "/stats"]
     if output:
         cmd += ["--bind", str(output), "/clip.mp4"]
     cmd += ["--remount-ro", "/", "--", "/usr/bin/" + tool, *args]
@@ -79,48 +81,75 @@ def compress(path, limit):
     if not math.isfinite(duration) or duration <= 0:
         raise ValueError("Could not determine video duration")
     total = limit * 8 / duration / 1000
-    audio = min(128, max(32, int(total * .12))) if any(
+    audio = min(128, max(32, int(total * .09))) if any(
         s.get("codec_type") == "audio" for s in info["streams"]) else 0
-    rate = int(total * .975 - audio - 6)
+    # Allow for MP4 tables initially, then correct using the actual muxed size.
+    rate = int(total * .995 - audio - 6)
+    if rate < 40:
+        raise ValueError("Clip too long for this size. Trim it and try again.")
+    edge = next(edge for minimum, edge in (
+        (18000, 2160), (9000, 1440), (3200, 1080), (1300, 720),
+        (550, 480), (250, 360), (0, 240)) if rate >= minimum)
+    vf = (f"scale=w='if(gte(iw,ih),-2,trunc(min(iw,{edge})/2)*2)':"
+          f"h='if(gte(iw,ih),trunc(min(ih,{edge})/2)*2,-2)':flags=lanczos")
+    cmd = ["-nostdin", "-hide_banner", "-loglevel", "error", "-y", *INPUT,
+           "-filter_threads", "4", "-map", "0:V:0", "-map_metadata", "-1",
+           "-map_chapters", "-1", "-vf", vf, "-fps_mode", "passthrough",
+           "-c:v", "libx264", "-threads", "4", "-preset", "slow",
+           "-pix_fmt", "yuv420p", "-passlogfile", "/stats/video"]
+    sound = ["-map", "0:a:0", "-c:a", "aac", "-ac", "2", "-b:a", f"{audio}k"] if audio else []
     with tempfile.TemporaryDirectory(dir="/tmp", prefix=".fluxer-") as folder:
+        stats = Path(folder) / "stats"
+        stats.mkdir()
         tmp = Path(folder) / "clip.mp4"
-        tmp.touch(mode=0o600)
-        for attempt in range(4):
-            if rate < 40:
-                raise ValueError("Clip too long for this size. Trim it and try again.")
-            edge = 1080 if rate >= 3500 else 720 if rate >= 1400 else 480 if rate >= 600 else 360 if rate >= 250 else 240
-            # Bound the shorter side, preserving portrait and landscape orientation.
-            vf = (f"scale=w='if(gte(iw,ih),-2,trunc(min(iw,{edge})/2)*2)':"
-                  f"h='if(gte(iw,ih),trunc(min(ih,{edge})/2)*2,-2)'")
-            cmd = ["-nostdin", "-hide_banner", "-loglevel", "error", "-y",
-                   *INPUT, "-filter_threads", "4", "-map", "0:V:0", "-map", "0:a:0?", "-map_metadata", "-1",
-                   "-map_chapters", "-1", "-vf", vf, "-fpsmax", "30", "-c:v", "libx264",
-                   "-threads", "4", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-b:v", f"{rate}k",
-                   "-maxrate", f"{rate}k", "-bufsize", f"{rate}k"]
-            if audio:
-                cmd += ["-c:a", "aac", "-ac", "2", "-b:a", f"{audio}k"]
-            media("ffmpeg", cmd + ["-movflags", "+faststart", "/clip.mp4"], src, tmp, 900)
+        best = Path(folder) / "best.mp4"
+        media("ffmpeg", cmd + ["-b:v", f"{rate}k", "-pass", "1", "-an", "-f", "null", "-"],
+              src, timeout=900, stats=stats)
+        best_size = low = 0
+        high = None
+        for attempt in range(5):
+            tmp.touch(mode=0o600)
+            encode = cmd + ["-b:v", f"{rate}k", "-pass", "2", *sound,
+                            "-movflags", "+faststart", "/clip.mp4"]
+            media("ffmpeg", encode, src, tmp, 900, stats)
             size = tmp.stat().st_size
             if not size:
                 raise ValueError("Empty output")
             if size <= limit:
-                i = 1
-                while True:
-                    suffix = "" if i == 1 else f" ({i})"
-                    dest = src.with_name(f"{src.stem} - Fluxer{suffix}.mp4")
+                low = rate
+                if size > best_size:
+                    tmp.replace(best)
+                    best_size = size
+                if size >= limit * .995 or (attempt and size < limit * .75):
+                    # Very simple clips can saturate x264 even at minimum QP.
+                    break
+            else:
+                high = rate
+            # Audio and container overhead stay roughly constant between tries.
+            target = .998 if attempt < 3 or best_size else .97
+            proposed = round(rate + (limit * target - size) * 8 / duration / 1000)
+            rate = max(low + 1, proposed)
+            if high is not None:
+                rate = min(rate, high - 1)
+            if rate <= low or rate < 40:
+                break
+        if not best_size:
+            raise ValueError("Could not fit clip within the size limit")
+        i = 1
+        while True:
+            suffix = "" if i == 1 else f" ({i})"
+            dest = src.with_name(f"{src.stem} - Fluxer{suffix}.mp4")
+            try:
+                with dest.open("xb") as out:
                     try:
-                        with dest.open("xb") as out:
-                            try:
-                                with tmp.open("rb") as inp:
-                                    shutil.copyfileobj(inp, out)
-                            except BaseException:
-                                dest.unlink(missing_ok=True)
-                                raise
-                        return f"Saved {dest.name} ({size / 1e6:.2f} MB)"
-                    except FileExistsError:
-                        i += 1
-            rate = int((rate + audio) * limit / size * .95 - audio)
-    raise ValueError("Could not fit clip within the size limit")
+                        with best.open("rb") as inp:
+                            shutil.copyfileobj(inp, out)
+                    except BaseException:
+                        dest.unlink(missing_ok=True)
+                        raise
+                return f"Saved {dest.name} ({best_size / 1e6:.2f} MB)"
+            except FileExistsError:
+                i += 1
 
 if __name__ == "sandbox_test":
     media("ffprobe", ["-version"])
@@ -170,8 +199,9 @@ Icon=video-x-generic
 Exec="{helper}" --notify -- %F
 '''
 files = {helper: code.encode(), menu: desktop.encode()}
-# Recognise only the two previous helper builds and their exact menu entries.
-legacy = {helper: {"684fcafc6af594272a0b4a200447891943d44c2b3afa3db0837a0dd0f859fba7",
+# Recognise only previous helper builds and their exact menu entries.
+legacy = {helper: {"f8e22a0fbbffacc564b2e4d85734c6d21516bcdd1496b679f56e8914699f75e6",
+                   "684fcafc6af594272a0b4a200447891943d44c2b3afa3db0837a0dd0f859fba7",
                    "d2fa72b5e5ca8405f1ce8cd860e6e462bb47eda5df414bdb24ddbfc3924123f2",
                    "7ef0e1f0d67ad49523bb65ddb50352017eae006c9854c1a912aeb6783264a0be"},
           menu: {hashlib.sha256(desktop.replace('"', '').encode()).hexdigest()}}
@@ -213,7 +243,7 @@ try:
     subprocess.run([sys.executable, "-I", "-c", "__name__='sandbox_test'\n" + code],
                    check=True, stderr=subprocess.DEVNULL, timeout=65)
 except subprocess.SubprocessError:
-    sys.exit("Sandbox check failed. Check Bubblewrap permissions and FFmpeg with libx264.")
+    sys.exit("Sandbox check failed. Check Bubblewrap permissions and FFmpeg 5.1+ with libx264.")
 for path, content in files.items():
     path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=path.parent) as folder:

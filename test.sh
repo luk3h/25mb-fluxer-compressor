@@ -19,5 +19,7 @@ probe() {
 }
 [[ $(probe "$clip") == "$(probe "$out")" ]]
 [[ $(sha256sum "$clip") == "$before" ]]
+python3 test-encoders.py "$helper" "$clip"
+[[ $(probe "$clip") == "$(probe "${clip%.avi} - Fluxer (2).mp4")" ]]
 bash fluxer-compressor.sh --uninstall
 [[ ! -e $helper ]]

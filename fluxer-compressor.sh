@@ -22,6 +22,10 @@ code = r'''#!/usr/bin/python3 -I
 import os
 import resource
 import html
+import sys
+# Keep bundled libraries out of host tools when running the one-file build.
+if getattr(sys, "frozen", False):
+    os.environ.pop("LD_LIBRARY_PATH", None)
 os.umask(0o077)
 os.environ["PATH"] = "/usr/bin:/bin"
 import argparse
@@ -34,14 +38,14 @@ import tempfile
 
 MAX_BYTES = 24_990_000
 
-def limits():
-    for kind, cap in [(resource.RLIMIT_AS, 4 << 30), (resource.RLIMIT_FSIZE, 64 << 20),
+def limits(gpu=False):
+    for kind, cap in [(resource.RLIMIT_DATA if gpu else resource.RLIMIT_AS, 4 << 30), (resource.RLIMIT_FSIZE, 64 << 20),
                       (resource.RLIMIT_CPU, 1800), (resource.RLIMIT_CORE, 0)]:
         hard = resource.getrlimit(kind)[1]
         cap = cap if hard == resource.RLIM_INFINITY else min(cap, hard)
         resource.setrlimit(kind, (cap, cap))
 
-def media(tool, args, src=None, output=None, timeout=30, stats=None):
+def media(tool, args, src=None, output=None, timeout=30, stats=None, device=None):
     # The analysis pass writes x264 statistics. Encoding needs read-only access.
     cmd = ["bwrap", "--unshare-all", "--die-with-parent", "--new-session",
            "--clearenv", "--setenv", "PATH", "/usr/bin:/bin",
@@ -49,6 +53,19 @@ def media(tool, args, src=None, output=None, timeout=30, stats=None):
     for item in ("/lib", "/lib64", "/etc/ld.so.cache"):
         if Path(item).exists():
             cmd += ["--ro-bind", item, item]
+    if device:
+        cmd += ["--proc", "/proc"]
+        for mount in ("/sys/dev/char", "/sys/devices"):
+            cmd += ["--ro-bind", mount, mount]
+        if device.startswith("/dev/nvidia"):
+            nodes = [device, "/dev/nvidiactl", "/dev/nvidia-uvm", "/dev/nvidia-uvm-tools"]
+            if Path("/proc/driver/nvidia").exists():
+                cmd += ["--ro-bind", "/proc/driver/nvidia", "/proc/driver/nvidia"]
+        else:
+            nodes = [device]
+        for node in nodes:
+            if Path(node).is_char_device():
+                cmd += ["--dev-bind", node, node]
     if src:
         cmd += ["--ro-bind", str(src), "/input"]
     if stats:
@@ -58,7 +75,7 @@ def media(tool, args, src=None, output=None, timeout=30, stats=None):
     cmd += ["--remount-ro", "/", "--", "/usr/bin/" + tool, *args]
     with tempfile.TemporaryFile(dir="/tmp") as log:
         sp.run(cmd, stdin=sp.DEVNULL, stdout=log if not output else sp.DEVNULL,
-               stderr=sp.DEVNULL, check=True, timeout=timeout, preexec_fn=limits)
+               stderr=sp.DEVNULL, check=True, timeout=timeout, preexec_fn=lambda: limits(bool(device)))
         if log.tell() > 1024 * 1024:
             raise ValueError("Too much media metadata")
         log.seek(0)
@@ -67,6 +84,22 @@ def media(tool, args, src=None, output=None, timeout=30, stats=None):
 INPUT = ["-protocol_whitelist", "file", "-format_whitelist",
          "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,asf,flv,ogg,mpeg,mpegts,m4v,h264,hevc",
          "-threads", "4", "-i", "/input"]
+
+def devices():
+    for mask, prefix in (("nvidia[0-9]*", "nvidia"), ("dri/renderD[0-9]*", "renderD")):
+        for node in sorted(Path("/dev").glob(mask)):
+            if node.name[len(prefix):].isdigit() and node.is_char_device() and os.access(node, os.R_OK | os.W_OK):
+                yield str(node)
+
+def video_options(device, codec, vf):
+    if device is None:
+        return [], ["-vf", vf, "-c:v", "libx264", "-threads", "4", "-preset", "slow",
+                    "-pix_fmt", "yuv420p", "-passlogfile", "/stats/video"]
+    if device.startswith("/dev/nvidia"):
+        return [], ["-vf", vf, "-pix_fmt", "yuv420p", "-c:v", codec + "_nvenc",
+                    "-preset", "p6", "-tune", "hq", "-rc", "vbr", "-multipass", "fullres"]
+    return ["-vaapi_device", device], ["-vf", vf + ",format=nv12,hwupload",
+                                      "-c:v", codec + "_vaapi"]
 
 def compress(path, limit):
     limit = min(limit, MAX_BYTES)
@@ -92,26 +125,44 @@ def compress(path, limit):
         (550, 480), (250, 360), (0, 240)) if rate >= minimum)
     vf = (f"scale=w='if(gte(iw,ih),-2,trunc(min(iw,{edge})/2)*2)':"
           f"h='if(gte(iw,ih),trunc(min(ih,{edge})/2)*2,-2)':flags=lanczos")
-    cmd = ["-nostdin", "-hide_banner", "-loglevel", "error", "-y", *INPUT,
+    if args.encoder != "cpu":
+        for device in devices():
+            try:
+                return encode(src, limit, duration, rate, audio, vf, device)
+            except (sp.SubprocessError, ValueError):
+                print(f"{device} could not encode {args.codec}. Trying another encoder.", flush=True)
+        if args.encoder == "gpu" or args.codec == "av1":
+            raise ValueError(f"No usable {args.codec} GPU encoder. Try H.264 auto mode.")
+    return encode(src, limit, duration, rate, audio, vf, None)
+
+def encode(src, limit, duration, rate, audio, vf, device):
+    init, options = video_options(device, args.codec, vf)
+    cmd = ["-nostdin", "-hide_banner", "-loglevel", "error", "-y", *init, *INPUT,
            "-filter_threads", "4", "-map", "0:V:0", "-map_metadata", "-1",
-           "-map_chapters", "-1", "-vf", vf, "-fps_mode", "passthrough",
-           "-c:v", "libx264", "-threads", "4", "-preset", "slow",
-           "-pix_fmt", "yuv420p", "-passlogfile", "/stats/video"]
+           "-map_chapters", "-1", "-fps_mode", "passthrough", *options]
     sound = ["-map", "0:a:0", "-c:a", "aac", "-ac", "2", "-b:a", f"{audio}k"] if audio else []
     with tempfile.TemporaryDirectory(dir="/tmp", prefix=".fluxer-") as folder:
-        stats = Path(folder) / "stats"
-        stats.mkdir()
         tmp = Path(folder) / "clip.mp4"
         best = Path(folder) / "best.mp4"
-        media("ffmpeg", cmd + ["-b:v", f"{rate}k", "-pass", "1", "-an", "-f", "null", "-"],
-              src, timeout=900, stats=stats)
+        stats = None
+        if not device:
+            stats = Path(folder) / "stats"
+            stats.mkdir()
+            media("ffmpeg", cmd + ["-b:v", f"{rate}k", "-pass", "1", "-an", "-f", "null", "-"],
+                  src, timeout=900, stats=stats)
         best_size = low = 0
         high = None
         for attempt in range(5):
             tmp.touch(mode=0o600)
-            encode = cmd + ["-b:v", f"{rate}k", "-pass", "2", *sound,
+            control = ["-maxrate", f"{rate * 2}k", "-bufsize", f"{rate * 2}k"] if device else ["-pass", "2"]
+            command = cmd + ["-b:v", f"{rate}k", *control, *sound,
                             "-movflags", "+faststart", "/clip.mp4"]
-            media("ffmpeg", encode, src, tmp, 900, stats)
+            try:
+                media("ffmpeg", command, src, tmp, 900, stats, device)
+            except sp.SubprocessError:
+                if best_size:
+                    break
+                raise
             size = tmp.stat().st_size
             if not size:
                 raise ValueError("Empty output")
@@ -121,7 +172,7 @@ def compress(path, limit):
                     tmp.replace(best)
                     best_size = size
                 if size >= limit * .995 or (attempt and size < limit * .75):
-                    # Very simple clips can saturate x264 even at minimum QP.
+                    # Very simple clips can saturate the encoder even at minimum QP.
                     break
             else:
                 high = rate
@@ -147,7 +198,7 @@ def compress(path, limit):
                     except BaseException:
                         dest.unlink(missing_ok=True)
                         raise
-                return f"Saved {dest.name} ({best_size / 1e6:.2f} MB)"
+                return f"Saved {dest.name} ({best_size / 1e6:.2f} MB, {device or 'CPU'}, {args.codec})"
             except FileExistsError:
                 i += 1
 
@@ -159,22 +210,37 @@ if __name__ == "sandbox_test":
 
 parser = argparse.ArgumentParser(description="Make size-limited MP4 copies beside the originals.")
 parser.add_argument("--mb", type=float, default=24.99, help="Decimal MB (default and hard maximum 24.99)")
+parser.add_argument("--encoder", choices=["auto", "cpu", "gpu"], default="auto")
+parser.add_argument("--codec", choices=["h264", "av1"], default="h264")
 parser.add_argument("--notify", action="store_true")
 parser.add_argument("files", type=Path, nargs="+")
+if len(sys.argv) == 1 and shutil.which("kdialog"):
+    pick = sp.run(["kdialog", "--getopenfilename", str(Path.home()), "video/*", "--multiple", "--separate-output"],
+                  stdout=sp.PIPE, text=True)
+    if pick.returncode or not pick.stdout.strip():
+        raise SystemExit(0)
+    sys.argv.extend(["--notify", "--", *pick.stdout.splitlines()])
 args = parser.parse_args()
+if args.encoder == "cpu" and args.codec == "av1":
+    parser.error("AV1 requires GPU encoding")
 if not math.isfinite(args.mb) or not 0 < args.mb <= MAX_BYTES / 1_000_000:
     parser.error("--mb must be positive and at most 24.99")
 
 def report(message):
     message = "".join(c if c.isprintable() else "?" for c in message)
     print(message, flush=True)
-    if args.notify:
+    if args.notify and shutil.which("kdialog"):
         try:
-            sp.Popen(["timeout", "-k", "2", "12", "kdialog", "--passivepopup",
+            sp.Popen(["kdialog", "--passivepopup",
                       html.escape(message), "6"], stdin=sp.DEVNULL,
                      stdout=sp.DEVNULL, stderr=sp.DEVNULL, start_new_session=True)
         except OSError:
             pass  # Notification failures must never block compression.
+
+for required in ("ffprobe", "ffmpeg", "bwrap"):
+    if not shutil.which(required):
+        report(f"Missing {required}. Install FFmpeg and Bubblewrap.")
+        raise SystemExit(1)
 
 failed = False
 for path in args.files:
@@ -200,7 +266,8 @@ Exec="{helper}" --notify -- %F
 '''
 files = {helper: code.encode(), menu: desktop.encode()}
 # Recognise only previous helper builds and their exact menu entries.
-legacy = {helper: {"f8e22a0fbbffacc564b2e4d85734c6d21516bcdd1496b679f56e8914699f75e6",
+legacy = {helper: {"f4ba362d21237217ceb48e761caabc5ed2035b7fedb371cdc272c7ffd5607f12",
+                   "f8e22a0fbbffacc564b2e4d85734c6d21516bcdd1496b679f56e8914699f75e6",
                    "684fcafc6af594272a0b4a200447891943d44c2b3afa3db0837a0dd0f859fba7",
                    "d2fa72b5e5ca8405f1ce8cd860e6e462bb47eda5df414bdb24ddbfc3924123f2",
                    "7ef0e1f0d67ad49523bb65ddb50352017eae006c9854c1a912aeb6783264a0be"},
@@ -236,9 +303,9 @@ if remove:
     print("Removed Fluxer Compressor. Reopen Dolphin.")
     sys.exit(0)
 
-for name in ("ffmpeg", "ffprobe", "kdialog", "bwrap", "timeout"):
+for name in ("ffmpeg", "ffprobe", "bwrap"):
     if not shutil.which(name):
-        sys.exit(f"Missing {name}. Install FFmpeg with libx264, KDialog, Bubblewrap and coreutils.")
+        sys.exit(f"Missing {name}. Install FFmpeg with libx264 and Bubblewrap.")
 try:
     subprocess.run([sys.executable, "-I", "-c", "__name__='sandbox_test'\n" + code],
                    check=True, stderr=subprocess.DEVNULL, timeout=65)

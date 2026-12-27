@@ -1,14 +1,29 @@
 # 25 MB Compressor
 
-Right-click a video in KDE Dolphin and choose **25 MB Compressor**. Save an MP4 alongside the original, ready for services with a 25 MB upload limit. Compression runs locally and targets **24.99 MB** to leave a little room under the cap.
+Right-click a video in your Linux file manager and choose **25 MB Compressor**. In GNOME Files and Caja, look under **Scripts**. Save an MP4 alongside the original, ready for services with a 25 MB upload limit. Compression runs locally and targets **24.99 MB** to leave a little room under the cap.
 
 [Download 25mb-compressor.sh](https://github.com/luk3h/fluxer-compressor/releases/latest/download/25mb-compressor.sh) · [Inspect the installer](fluxer-compressor.sh)
 
-## Install the Dolphin right-click menu
+## Supported file managers
 
-You'll need KDE Dolphin on Linux, Bash, Python 3.8+ at `/usr/bin/python3`, FFmpeg 5.1+ with FFprobe and libx264, and Bubblewrap (`bwrap`). KDialog is optional for status notifications.
+The installer detects installed file managers automatically. On CachyOS and other Linux distributions, use the row for your file manager.
 
-Run these steps once to install or upgrade the menu. Compression starts directly from your selection in Dolphin.
+| File manager | Where to click after selecting videos |
+| --- | --- |
+| Dolphin (KDE Plasma) | Right-click → 25 MB Compressor |
+| Thunar (Xfce) | Right-click → 25 MB Compressor |
+| Nemo (Cinnamon) | Right-click → 25 MB Compressor |
+| PCManFM and PCManFM-Qt | Right-click → 25 MB Compressor |
+| GNOME Files (Nautilus) | Right-click → Scripts → 25 MB Compressor |
+| Caja (MATE) | Right-click → Scripts → 25 MB Compressor |
+
+All seven menu actions were tested on Fedora using local files. CachyOS itself has not been tested.
+
+## Install the right-click menu
+
+You'll need one of the file managers above, Bash, Python 3.8+ at `/usr/bin/python3`, FFmpeg 5.1+ with FFprobe and libx264, and Bubblewrap (`bwrap`). Optional notifications use `notify-send` or KDialog.
+
+Run these steps once to install or upgrade the menu. Compression starts directly from your selection in the file manager.
 
 1. Download the script and open a terminal in the folder where you saved it.
 2. Review the script, then run it as your normal desktop user without sudo.
@@ -17,7 +32,9 @@ Run these steps once to install or upgrade the menu. Compression starts directly
    bash 25mb-compressor.sh
    ```
 
-3. Reopen Dolphin. Right-click one or more local videos and choose **25 MB Compressor**.
+3. Fully quit and reopen the file manager. If a background instance keeps the old menu, sign out and back in. Select one or more local videos and use the action above.
+
+If you add a file manager later, rerun the installer. Use `bash 25mb-compressor.sh --all` to register all supported menus even if auto-detection misses one. Thunar needs its Custom Actions plugin. Close its custom action editor before installing or removing the menu.
 
 For example, `Gameplay.mp4` becomes `Gameplay - 25 MB.mp4`. Existing copies are numbered. Videos already at or below 24,990,000 bytes are skipped.
 
@@ -42,7 +59,7 @@ Your GPU, driver and FFmpeg build must all support the requested encoder. The sa
 - Common containers include MP4, MKV, WebM and AVI. Playlists and symlinked inputs are blocked.
 - FFmpeg and FFprobe run inside Bubblewrap with network isolation and resource limits. If the sandbox check fails, installation stops. Keep your media packages up to date.
 
-## Remove the Dolphin menu
+## Remove the menus
 
 Run this from the folder containing the installer. You can download the script again if needed.
 
@@ -50,4 +67,4 @@ Run this from the folder containing the installer. You can download the script a
 bash 25mb-compressor.sh --uninstall
 ```
 
-Reopen Dolphin. This removes the helper at `~/.local/bin/fluxer-compress` and the Dolphin service menu at `~/.local/share/kio/servicemenus/fluxer-compress.desktop` (or under your configured `XDG_DATA_HOME`). It leaves your videos alone and refuses to remove unrecognised files.
+Restart your file manager. The uninstaller removes the shared helper and its menu entries, including the compressor action in Thunar’s custom actions file. It leaves other actions and your videos in place.

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# KDE Dolphin | bash 25mb-compressor.sh [--uninstall]
+# Linux file managers | bash 25mb-compressor.sh [--all | --uninstall]
 set -eu
 export PATH=/usr/bin:/bin
 exec /usr/bin/python3 -I - "$@" <<'INSTALLER'
@@ -9,13 +9,15 @@ if os.getuid() == 0:
     sys.exit("Run as your desktop user without sudo.")
 if sys.version_info < (3, 8):
     sys.exit("Python 3.8+ required.")
-if sys.argv[1:] not in ([], ["--uninstall"]):
-    sys.exit("Usage: bash 25mb-compressor.sh [--uninstall]")
-remove = bool(sys.argv[1:])
+if sys.argv[1:] not in ([], ["--uninstall"], ["--all"]):
+    sys.exit("Usage: bash 25mb-compressor.sh [--all | --uninstall]")
+remove = sys.argv[1:] == ["--uninstall"]
+all_managers = sys.argv[1:] == ["--all"]
 home = Path.home()
 data = Path(os.environ.get("XDG_DATA_HOME") or home / ".local/share")
-if not home.is_absolute() or not data.is_absolute() or re.search(r'[^/\w .@+-]', str(home)):
-    sys.exit("Unsupported home or data path for Dolphin.")
+config = Path(os.environ.get("XDG_CONFIG_HOME") or home / ".config")
+if not config.is_absolute() or not home.is_absolute() or not data.is_absolute() or re.search(r'[^/\w .@+-]', str(home)):
+    sys.exit("Unsupported home or data path for the file manager.")
 helper = home / ".local/bin/fluxer-compress"
 menu = data / "kio/servicemenus/fluxer-compress.desktop"
 code = r'''#!/usr/bin/python3 -I
@@ -219,10 +221,12 @@ if not math.isfinite(args.mb) or not 0 < args.mb <= MAX_BYTES / 1_000_000:
 def report(message):
     message = "".join(c if c.isprintable() else "?" for c in message)
     print(message, flush=True)
-    if args.notify and shutil.which("kdialog"):
+    if args.notify and (shutil.which("notify-send") or shutil.which("kdialog")):
         try:
-            sp.Popen(["kdialog", "--title", "25 MB Compressor", "--passivepopup",
-                      html.escape(message), "6"], stdin=sp.DEVNULL,
+            popup = (["notify-send", "-t", "6000", "--", "25 MB Compressor", html.escape(message)]
+                     if shutil.which("notify-send") else
+                     ["kdialog", "--title", "25 MB Compressor", "--passivepopup", html.escape(message), "6"])
+            sp.Popen(popup, stdin=sp.DEVNULL,
                      stdout=sp.DEVNULL, stderr=sp.DEVNULL, start_new_session=True)
         except OSError:
             pass  # Notification failures must never block compression.
@@ -254,10 +258,64 @@ Name=25 MB Compressor
 Icon=video-x-generic
 Exec="{helper}" --notify -- %F
 '''
-files = {helper: code.encode(), menu: desktop.encode()}
+files = {helper: code.encode()}
+installed = []
+def enable(path, *programs):
+    if remove:
+        return path.exists() or path.is_symlink()
+    found = [name for name in programs if shutil.which(name)]
+    if found or all_managers:
+        installed.append(" / ".join(dict.fromkeys(name.lower() for name in (found or programs))))
+        return True
+    return False
+
+if enable(menu, "dolphin"):
+    files[menu] = desktop.encode()
+
+nemo = data / "nemo/actions/25mb-compressor.nemo_action"
+if enable(nemo, "nemo"):
+    files[nemo] = f'''[Nemo Action]
+Name=25 MB Compressor
+Icon-Name=video-x-generic
+Exec="{helper}" --notify -- %F
+Selection=notnone
+Extensions=mp4;mov;m4v;mkv;webm;avi;wmv;flv;ogv;mpeg;mpg;ts;mts;m2ts;3gp;
+Quote=double
+'''.encode()
+
+pcman = data / "file-manager/actions/25mb-compressor.desktop"
+if enable(pcman, "pcmanfm", "pcmanfm-qt"):
+    files[pcman] = f'''[Desktop Entry]
+Type=Action
+Name=25 MB Compressor
+Icon=video-x-generic
+Profiles=compress;
+TargetContext=true
+
+[X-Action-Profile compress]
+Name=25 MB Compressor
+MimeTypes=video/*;
+SelectionCount=>0
+Exec="{helper}" --notify -- %F
+'''.encode()
+
+for program, root in (("nautilus", data), ("caja", config)):
+    script = root / program / "scripts/25 MB Compressor"
+    if enable(script, program):
+        files[script] = f'''#!/bin/sh
+[ "$#" -gt 0 ] || exit 0
+exec "{helper}" --notify -- "$@"
+'''.encode()
+
+uca = config / "Thunar/uca.xml"
+use_thunar = enable(uca, "thunar", "Thunar")
+if not remove and not installed:
+    sys.exit("No supported file manager detected. Use --all to install all menu entries.")
+
 # Recognise only previous helper builds and their exact menu entries.
 previous_menu = desktop.replace("Name=25 MB Compressor", "Name=Compress for Fluxer (24.99 MB)")
-legacy = {helper: {"02b5f8553126d8408213a78214a2221a1157dce8cf72293a0c47f53d5c107685",
+legacy = {helper: {"129c1e17d1f6690422a7234ba23adb9c2ede8f6354e367ccb3afcd445a815c1b",
+                   "02b5f8553126d8408213a78214a2221a1157dce8cf72293a0c47f53d5c107685",
                    "2cdd212c817f01d5feab2dcb4886a26f965a44b4e6b14b3cb3c2d4a887ac37e9",
                    "f4ba362d21237217ceb48e761caabc5ed2035b7fedb371cdc272c7ffd5607f12",
                    "f8e22a0fbbffacc564b2e4d85734c6d21516bcdd1496b679f56e8914699f75e6",
@@ -273,14 +331,16 @@ def inspect(path):
     except FileNotFoundError:
         return None
     if (not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid() or
-            st.st_nlink != 1 or st.st_size > 65536):
+            st.st_nlink != 1 or st.st_size > (2**20 if path == uca else 65536)):
         sys.exit(f"Refusing unsafe target: {path}")
     content = path.read_bytes()
-    if content != files[path] and hashlib.sha256(content).hexdigest() not in legacy[path]:
+    if path == uca:
+        return content
+    if content != files[path] and hashlib.sha256(content).hexdigest() not in legacy.get(path, ()):
         sys.exit(f"Refusing to change an unrelated or modified file: {path}")
     return content
 
-for path in files:
+for path in list(files) + ([uca] if use_thunar else []):
     for parent in path.parents:
         if parent.is_symlink():
             sys.exit(f"Refusing symlinked install directory: {parent}")
@@ -290,11 +350,95 @@ for path in files:
                 sys.exit(f"Unsafe install directory: {parent}")
     inspect(path)
 
+# Edit only our own action, keeping other XML, comments and formatting intact.
+def thunar_change(original):
+    import xml.etree.ElementTree as ET
+    source = original
+    if remove and (not original or b"25mb-compressor-1" not in original):
+        return original
+    if source is None:
+        dirs = (os.environ.get("XDG_CONFIG_DIRS") or "/etc/xdg").split(":")
+        defaults = [Path(d) / "Thunar/uca.xml" for d in dirs if Path(d).is_absolute()]
+        source = next((f.read_bytes() for f in defaults if f.is_file()), b"<actions>\n</actions>\n")
+    action_id = "25mb-compressor-1"
+    command = f'"{helper}" --notify -- %F'
+    action = f'''<action>
+    <icon>video-x-generic</icon>
+    <name>25 MB Compressor</name>
+    <unique-id>{action_id}</unique-id>
+    <command>{command}</command>
+    <description>Compress the selected videos to fit under 25 MB</description>
+    <patterns>*</patterns>
+    <video-files/>
+</action>
+'''.encode()
+    try:
+        root = ET.fromstring(source)
+        if root.tag != "actions":
+            raise ValueError()
+        matches = [item for item in root.findall("action") if item.findtext("unique-id") == action_id]
+        if matches:
+            if len(matches) != 1 or matches[0].findtext("command") != command:
+                sys.exit(f"Refusing to overwrite a modified Thunar action in {uca}")
+            if not remove:
+                return original
+            blocks = [m for m in re.finditer(rb"<action\s*>.*?</action>[ \t]*\r?\n?", source, re.S)
+                      if action_id.encode() in m.group()]
+            if len(blocks) != 1:
+                raise ValueError()
+            block = blocks[0]
+            updated = source[:block.start()] + source[block.end():]
+            root.remove(matches[0])
+        elif remove:
+            return original
+        else:
+            if any(item.findtext("name") == "25 MB Compressor" for item in root.findall("action")):
+                sys.exit(f"An unrelated 25 MB Compressor action exists in {uca}")
+            pos = source.rfind(b"</actions>")
+            if pos == -1:
+                if re.fullmatch(rb"\s*<actions\s*/>\s*", source):
+                    return b"<actions>\n" + action + b"</actions>\n"
+                raise ValueError()
+            updated = source[:pos] + action + source[pos:]
+            root.append(ET.fromstring(action))
+        # Verify the edit did not affect any other action.
+        def entries(tree):
+            return [[(child.tag, child.text, child.attrib) for child in item] for item in tree]
+        if entries(root) != entries(ET.fromstring(updated)):
+            raise ValueError()
+        return updated
+    except (ET.ParseError, ValueError):
+        sys.exit(f"Cannot safely edit {uca}. No changes made.")
+
+if use_thunar:
+    original = inspect(uca)
+    updated = thunar_change(original)
+    if updated != original:
+        if len(updated) > 2**20:
+            sys.exit("Thunar configuration is too large to update safely.")
+        files[uca] = updated
+
+def write_file(path, content):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=path.parent) as folder:
+        staged = Path(folder) / "new"
+        staged.write_bytes(content)
+        staged.chmod(0o600 if path == uca else 0o700)
+        current = inspect(path)
+        if path == uca and current != original:
+            sys.exit(f"{uca} changed during installation. Please retry.")
+        if current is None:
+            os.link(staged, path)
+        else:
+            staged.replace(path)
+
 if remove:
     for path in reversed(files):
-        if inspect(path) is not None:
+        if path == uca:
+            write_file(path, files[path])
+        elif inspect(path) is not None:
             path.unlink()
-    print("Removed 25 MB Compressor. Reopen Dolphin.")
+    print("Removed 25 MB Compressor. Restart your file manager.")
     sys.exit(0)
 
 for name in ("ffmpeg", "ffprobe", "bwrap"):
@@ -306,14 +450,6 @@ try:
 except subprocess.SubprocessError:
     sys.exit("Sandbox check failed. Check Bubblewrap permissions and FFmpeg 5.1+ with libx264.")
 for path, content in files.items():
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=path.parent) as folder:
-        staged = Path(folder) / "new"
-        staged.write_bytes(content)
-        staged.chmod(0o700)
-        if inspect(path) is None:
-            os.link(staged, path)
-        else:
-            staged.replace(path)
-print("Installed. Reopen Dolphin and right-click a video to choose 25 MB Compressor.")
+    write_file(path, content)
+print("Installed 25 MB Compressor for " + ", ".join(installed) + ". Restart your file manager.")
 INSTALLER
